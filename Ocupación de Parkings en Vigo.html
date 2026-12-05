@@ -1,0 +1,1013 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ocupación de Parkings en Vigo - Tiempo Real</title>
+    <!-- Tailwind CSS vía CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons vía CDN -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        vigo: {
+                            red: '#d91e2a',
+                            blue: '#005696',
+                            dark: '#0f172a'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Animaciones suaves y utilidades adicionales */
+        @keyframes pulse-subtle {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        .animate-pulse-subtle {
+            animation: pulse-subtle 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+        .progress-bar-fill {
+            transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.4s ease;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col selection:bg-sky-100 selection:text-sky-900">
+
+    <!-- Cabecera Principal -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+            <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                <!-- Título e Identidad -->
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-sky-600 to-blue-700 flex items-center justify-center text-white shadow-md shadow-sky-600/20 shrink-0">
+                        <span class="font-extrabold text-2xl tracking-tighter">P</span>
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+                                Ocupación de Parkings en Vigo
+                            </h1>
+                            <span id="liveIndicator" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                                En vivo
+                            </span>
+                        </div>
+                        <p id="lastUpdateText" class="text-xs sm:text-sm text-slate-500 mt-0.5 flex items-center gap-1.5">
+                            <i data-lucide="clock" class="w-3.5 h-3.5 text-slate-400"></i>
+                            <span>Conectando con datos.vigo.org...</span>
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Controles de Refresco -->
+                <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+                    <!-- Toggle Auto-refresco -->
+                    <label class="inline-flex items-center cursor-pointer bg-slate-100 hover:bg-slate-200/70 transition-colors px-3 py-2 rounded-xl border border-slate-200/80 select-none">
+                        <input type="checkbox" id="autoRefreshToggle" class="sr-only peer" checked>
+                        <div class="relative w-9 h-5 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-sky-600"></div>
+                        <span class="ms-2.5 text-xs sm:text-sm font-medium text-slate-700 flex items-center gap-1">
+                            Auto (60s)
+                            <span id="countdownBadge" class="text-[11px] font-mono text-slate-400 ml-0.5">60s</span>
+                        </span>
+                    </label>
+
+                    <!-- Botón Refresco Manual -->
+                    <button id="refreshBtn" onclick="fetchParkingData(true)" class="inline-flex items-center justify-center gap-2 px-4 py-2 bg-sky-600 hover:bg-sky-700 active:bg-sky-800 text-white text-sm font-semibold rounded-xl shadow-sm shadow-sky-600/20 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed">
+                        <i id="refreshIcon" data-lucide="refresh-cw" class="w-4 h-4"></i>
+                        <span>Actualizar</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Contenido Principal -->
+    <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+
+        <!-- Banner de Aviso / Estado de Fuente de Datos (CORS / Demo / Error) -->
+        <div id="statusBanner" class="hidden rounded-2xl p-4 border transition-all">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="flex items-start sm:items-center gap-3">
+                    <div id="bannerIconContainer" class="p-2 rounded-xl shrink-0">
+                        <i id="bannerIcon" data-lucide="info" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 id="bannerTitle" class="text-sm font-semibold"></h3>
+                        <p id="bannerMessage" class="text-xs sm:text-sm mt-0.5 opacity-90"></p>
+                    </div>
+                </div>
+                <div id="bannerActions" class="flex items-center gap-2 shrink-0"></div>
+            </div>
+        </div>
+
+        <!-- Tarjetas KPI de Resumen -->
+        <section aria-label="Resumen global de ocupación" class="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5">
+            <!-- KPI 1: Total Plazas Libres -->
+            <div class="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm flex items-center justify-between">
+                <div>
+                    <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Plazas Libres Totales</p>
+                    <div class="mt-1.5 flex items-baseline gap-2">
+                        <span id="kpiFreeSpaces" class="text-3xl sm:text-4xl font-extrabold text-emerald-600 tracking-tight">--</span>
+                        <span id="kpiTotalCapacity" class="text-xs sm:text-sm font-medium text-slate-400">de -- totales</span>
+                    </div>
+                </div>
+                <div class="w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600 shrink-0">
+                    <i data-lucide="car" class="w-6 h-6"></i>
+                </div>
+            </div>
+
+            <!-- KPI 2: Parkings Monitorizados -->
+            <div class="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm flex items-center justify-between">
+                <div>
+                    <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Parkings Monitorizados</p>
+                    <div class="mt-1.5 flex items-baseline gap-2">
+                        <span id="kpiTotalParkings" class="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">--</span>
+                        <span id="kpiAvailableParkings" class="text-xs sm:text-sm font-medium text-slate-500">con datos activos</span>
+                    </div>
+                </div>
+                <div class="w-12 h-12 rounded-2xl bg-sky-50 border border-sky-100 flex items-center justify-center text-sky-600 shrink-0">
+                    <i data-lucide="building-2" class="w-6 h-6"></i>
+                </div>
+            </div>
+
+            <!-- KPI 3: Ocupación Media Global -->
+            <div class="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm flex flex-col justify-between">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Ocupación Media Global</p>
+                        <div class="mt-1.5 flex items-baseline gap-2">
+                            <span id="kpiAvgOccupancy" class="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">--%</span>
+                            <span id="kpiOccupancyLabel" class="text-xs font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">Calculando</span>
+                        </div>
+                    </div>
+                    <div class="w-12 h-12 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 shrink-0">
+                        <i data-lucide="pie-chart" class="w-6 h-6"></i>
+                    </div>
+                </div>
+                <div class="w-full bg-slate-100 h-2 rounded-full mt-3 overflow-hidden">
+                    <div id="kpiOccupancyBar" class="h-full bg-indigo-500 rounded-full progress-bar-fill" style="width: 0%"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Barra de Búsqueda, Filtros y Ordenación -->
+        <section class="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <!-- Buscador -->
+            <div class="relative flex-grow max-w-md">
+                <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+                    <i data-lucide="search" class="w-4 h-4 text-slate-400"></i>
+                </div>
+                <input 
+                    type="text" 
+                    id="searchInput" 
+                    placeholder="Buscar parking por nombre (ej. Urzáiz, Policarpo Sanz, Praza do Rei...)" 
+                    class="w-full pl-10 pr-9 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 transition-all"
+                >
+                <button id="clearSearchBtn" onclick="clearSearch()" class="hidden absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <!-- Filtros y Orden -->
+            <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+                <!-- Botones de Filtro por Estado -->
+                <div class="inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200/70" role="group">
+                    <button type="button" data-filter="all" onclick="setFilter('all')" class="filter-btn px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-all bg-white text-slate-900 shadow-sm">
+                        Todos (<span id="countAll">0</span>)
+                    </button>
+                    <button type="button" data-filter="free" onclick="setFilter('free')" class="filter-btn px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-all text-slate-600 hover:text-slate-900">
+                        Con plazas (<span id="countFree">0</span>)
+                    </button>
+                    <button type="button" data-filter="full" onclick="setFilter('full')" class="filter-btn px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-all text-slate-600 hover:text-slate-900">
+                        Casi llenos / Llenos (<span id="countFull">0</span>)
+                    </button>
+                </div>
+
+                <!-- Selector de Orden -->
+                <div class="flex items-center gap-1.5">
+                    <label for="sortSelect" class="text-xs font-medium text-slate-500 hidden sm:inline">Ordenar:</label>
+                    <select id="sortSelect" onchange="renderParkings()" class="bg-slate-50 border border-slate-200 text-slate-700 text-xs sm:text-sm rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 cursor-pointer">
+                        <option value="free_desc">Más plazas libres</option>
+                        <option value="occupancy_asc">Menor ocupación (%)</option>
+                        <option value="name_asc">Alfabético (A-Z)</option>
+                    </select>
+                </div>
+            </div>
+        </section>
+
+        <!-- Estado de Carga (Skeleton) -->
+        <div id="loadingGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            <!-- 6 tarjetas skeleton generadas por JS o estáticas -->
+            <div class="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-sm animate-pulse space-y-4">
+                <div class="flex justify-between items-start">
+                    <div class="h-5 bg-slate-200 rounded w-1/2"></div>
+                    <div class="h-6 bg-slate-200 rounded-full w-20"></div>
+                </div>
+                <div class="h-9 bg-slate-200 rounded w-2/3"></div>
+                <div class="h-2.5 bg-slate-200 rounded-full w-full"></div>
+                <div class="pt-2 flex justify-between">
+                    <div class="h-4 bg-slate-200 rounded w-1/3"></div>
+                    <div class="h-4 bg-slate-200 rounded w-1/4"></div>
+                </div>
+            </div>
+            <div class="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-sm animate-pulse space-y-4">
+                <div class="flex justify-between items-start">
+                    <div class="h-5 bg-slate-200 rounded w-2/3"></div>
+                    <div class="h-6 bg-slate-200 rounded-full w-20"></div>
+                </div>
+                <div class="h-9 bg-slate-200 rounded w-1/2"></div>
+                <div class="h-2.5 bg-slate-200 rounded-full w-full"></div>
+                <div class="pt-2 flex justify-between">
+                    <div class="h-4 bg-slate-200 rounded w-1/3"></div>
+                    <div class="h-4 bg-slate-200 rounded w-1/4"></div>
+                </div>
+            </div>
+            <div class="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-sm animate-pulse space-y-4 hidden md:block">
+                <div class="flex justify-between items-start">
+                    <div class="h-5 bg-slate-200 rounded w-1/2"></div>
+                    <div class="h-6 bg-slate-200 rounded-full w-20"></div>
+                </div>
+                <div class="h-9 bg-slate-200 rounded w-3/5"></div>
+                <div class="h-2.5 bg-slate-200 rounded-full w-full"></div>
+                <div class="pt-2 flex justify-between">
+                    <div class="h-4 bg-slate-200 rounded w-1/3"></div>
+                    <div class="h-4 bg-slate-200 rounded w-1/4"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Cuadrícula de Tarjetas de Parkings -->
+        <section id="parkingsGrid" aria-label="Listado de aparcamientos" class="hidden grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            <!-- Las tarjetas se inyectan dinámicamente aquí -->
+        </section>
+
+        <!-- Estado Vacío (Sin resultados de búsqueda o filtro) -->
+        <div id="emptyState" class="hidden bg-white rounded-2xl p-12 border border-slate-200/90 text-center max-w-lg mx-auto my-8">
+            <div class="w-14 h-14 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-4">
+                <i data-lucide="search-x" class="w-7 h-7"></i>
+            </div>
+            <h3 class="text-lg font-bold text-slate-900">No se encontraron aparcamientos</h3>
+            <p class="text-sm text-slate-500 mt-1">No hay parkings que coincidan con tu búsqueda o filtro actual.</p>
+            <button onclick="resetFilters()" class="mt-4 inline-flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium rounded-xl transition-colors">
+                Restablecer filtros
+            </button>
+        </div>
+
+    </main>
+
+    <!-- Pie de página -->
+    <footer class="bg-white border-t border-slate-200 mt-auto">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
+            <div class="flex items-center gap-2">
+                <span>Datos abiertos proporcionados por el</span>
+                <a href="https://datos.vigo.org/data/trafico/parkings-ocupacion.json" target="_blank" rel="noopener noreferrer" class="font-semibold text-sky-600 hover:text-sky-700 underline underline-offset-2 inline-flex items-center gap-1">
+                    Concello de Vigo (datos.vigo.org)
+                    <i data-lucide="external-link" class="w-3 h-3"></i>
+                </a>
+            </div>
+            <div id="sourceModeFooter" class="text-slate-400">
+                Visualizador en tiempo real
+            </div>
+        </div>
+    </footer>
+
+    <!-- Lógica de la Aplicación -->
+    <script>
+        // URL oficial del JSON de ocupación de parkings del Concello de Vigo
+        const VIGO_JSON_URL = 'https://datos.vigo.org/data/trafico/parkings-ocupacion.json';
+
+        // Proxies CORS de respaldo en caso de bloqueo CORS desde el navegador
+        const CORS_PROXIES = [
+            (url) => `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
+            (url) => `https://corsproxy.io/?${encodeURIComponent(url)}`
+        ];
+
+        // Diccionario de coordenadas GPS y direcciones conocidas de los parkings principales de Vigo
+        // Permite navegación exacta incluso cuando el JSON oficial no incluye lat/lon
+        const VIGO_PARKINGS_DIRECTORY = [
+            { keywords: ['praza do rei', 'plaza del rey', 'concello'], lat: 42.2356, lon: -8.7269, address: 'Praza do Rei, s/n, Vigo' },
+            { keywords: ['urzaiz', 'urzáiz'], lat: 42.2358, lon: -8.7186, address: 'Rúa de Urzáiz, Vigo' },
+            { keywords: ['velazquez moreno', 'velázquez moreno'], lat: 42.2371, lon: -8.7214, address: 'Rúa de Velázquez Moreno, Vigo' },
+            { keywords: ['policarpo sanz'], lat: 42.2376, lon: -8.7229, address: 'Rúa de Policarpo Sanz, Vigo' },
+            { keywords: ['montero rios', 'montero ríos'], lat: 42.2403, lon: -8.7254, address: 'Paseo de Montero Ríos, Vigo' },
+            { keywords: ['nautico', 'náutico'], lat: 42.2406, lon: -8.7262, address: 'Zona Náutico / Puerto, Vigo' },
+            { keywords: ['a laxe', 'laxe'], lat: 42.2408, lon: -8.7278, address: 'C.C. A Laxe, Cánovas del Castillo, Vigo' },
+            { keywords: ['corte ingles', 'corte inglés'], lat: 42.2319, lon: -8.7176, address: 'Gran Vía, 25, Vigo' },
+            { keywords: ['vialia'], lat: 42.2347, lon: -8.7118, address: 'Praza Estación, 1, Vigo' },
+            { keywords: ['rosalia de castro', 'rosalía de castro'], lat: 42.2392, lon: -8.7172, address: 'Rúa de Rosalía de Castro, Vigo' },
+            { keywords: ['garcia barbon', 'garcía barbón'], lat: 42.2384, lon: -8.7165, address: 'Av. de García Barbón, Vigo' },
+            { keywords: ['venezuela'], lat: 42.2328, lon: -8.7219, address: 'Rúa de Venezuela, Vigo' },
+            { keywords: ['progreso'], lat: 42.2352, lon: -8.7218, address: 'Rúa do Progreso, Vigo' },
+            { keywords: ['jenaro de la fuente'], lat: 42.2335, lon: -8.7038, address: 'Rúa de Jenaro de la Fuente, Vigo' },
+            { keywords: ['alvaro cunqueiro', 'álvaro cunqueiro', 'hospital'], lat: 42.1932, lon: -8.7581, address: 'Estrada de Clara Campoamor, 341, Vigo' },
+            { keywords: ['berbes', 'berbés'], lat: 42.2391, lon: -8.7314, address: 'Praza do Berbés, Vigo' },
+            { keywords: ['samil'], lat: 42.2089, lon: -8.7758, address: 'Av. de Samil, Vigo' },
+            { keywords: ['independencia'], lat: 42.2289, lon: -8.7289, address: 'Praza da Independencia, Vigo' },
+            { keywords: ['portugal'], lat: 42.2369, lon: -8.7155, address: 'Praza de Portugal, Vigo' },
+            { keywords: ['pintor colmeiro', 'colmeiro'], lat: 42.2265, lon: -8.7252, address: 'Rúa do Pintor Colmeiro, Vigo' },
+            { keywords: ['fernando el catolico', 'fernando el católico'], lat: 42.2331, lon: -8.7145, address: 'Rúa de Fernando el Católico, Vigo' },
+            { keywords: ['estrella'], lat: 42.2395, lon: -8.7242, address: 'Rúa da Estrela, Vigo' }
+        ];
+
+        // Datos de ejemplo realistas de Vigo por si el servidor oficial y proxies no responden
+        const DEMO_PARKINGS_DATA = [
+            { nombre: "Parking Urzáiz - El Corte Inglés", plazas_libres: 184, plazas_totales: 450, porcentaje_ocupacion: 59, fecha_actualizacion: new Date().toISOString() },
+            { nombre: "Parking Policarpo Sanz", plazas_libres: 42, plazas_totales: 280, porcentaje_ocupacion: 85, fecha_actualizacion: new Date().toISOString() },
+            { nombre: "Parking Praza do Rei (Concello)", plazas_libres: 95, plazas_totales: 220, porcentaje_ocupacion: 57, fecha_actualizacion: new Date().toISOString() },
+            { nombre: "Parking Praza da Independencia", plazas_libres: 118, plazas_totales: 310, porcentaje_ocupacion: 62, fecha_actualizacion: new Date().toISOString() },
+            { nombre: "Parking Náutico - Montero Ríos", plazas_libres: 12, plazas_totales: 340, porcentaje_ocupacion: 96, fecha_actualizacion: new Date().toISOString() },
+            { nombre: "Parking A Laxe - Puerto", plazas_libres: 215, plazas_totales: 500, porcentaje_ocupacion: 57, fecha_actualizacion: new Date().toISOString() },
+            { nombre: "Parking Vialia Vigo (Estación)", plazas_libres: 310, plazas_totales: 650, porcentaje_ocupacion: 52, fecha_actualizacion: new Date().toISOString() },
+            { nombre: "Parking Praza de Portugal", plazas_libres: 0, plazas_totales: 190, porcentaje_ocupacion: 100, fecha_actualizacion: new Date().toISOString() },
+            { nombre: "Parking Jenaro de la Fuente", plazas_libres: 76, plazas_totales: 180, porcentaje_ocupacion: 58, fecha_actualizacion: new Date().toISOString() },
+            { nombre: "Parking Rosalía de Castro", plazas_libres: 28, plazas_totales: 240, porcentaje_ocupacion: 88, fecha_actualizacion: new Date().toISOString() },
+            { nombre: "Parking Hospital Álvaro Cunqueiro", plazas_libres: 420, plazas_totales: 1200, porcentaje_ocupacion: 65, fecha_actualizacion: new Date().toISOString() },
+            { nombre: "Parking Pintor Colmeiro", plazas_libres: 64, plazas_totales: 210, porcentaje_ocupacion: 70, fecha_actualizacion: new Date().toISOString() }
+        ];
+
+        // Estado global de la aplicación
+        let state = {
+            parkings: [],
+            filter: 'all', // 'all' | 'free' | 'full'
+            searchQuery: '',
+            dataSource: 'loading', // 'direct' | 'proxy' | 'demo' | 'error'
+            lastFetched: null,
+            countdown: 60,
+            timerId: null
+        };
+
+        // Inicialización al cargar el DOM
+        document.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            setupEventListeners();
+            fetchParkingData();
+            startAutoRefreshTimer();
+        });
+
+        function setupEventListeners() {
+            const searchInput = document.getElementById('searchInput');
+            const clearBtn = document.getElementById('clearSearchBtn');
+            const autoToggle = document.getElementById('autoRefreshToggle');
+
+            searchInput.addEventListener('input', (e) => {
+                state.searchQuery = e.target.value.trim().toLowerCase();
+                clearBtn.classList.toggle('hidden', state.searchQuery.length === 0);
+                renderParkings();
+            });
+
+            autoToggle.addEventListener('change', (e) => {
+                const badge = document.getElementById('countdownBadge');
+                if (e.target.checked) {
+                    state.countdown = 60;
+                    badge.classList.remove('hidden');
+                } else {
+                    badge.classList.add('hidden');
+                }
+            });
+        }
+
+        function startAutoRefreshTimer() {
+            if (state.timerId) clearInterval(state.timerId);
+            state.timerId = setInterval(() => {
+                const isAutoEnabled = document.getElementById('autoRefreshToggle').checked;
+                if (!isAutoEnabled) return;
+
+                state.countdown--;
+                document.getElementById('countdownBadge').textContent = `${state.countdown}s`;
+
+                if (state.countdown <= 0) {
+                    state.countdown = 60;
+                    fetchParkingData(false);
+                }
+            }, 1000);
+        }
+
+        /**
+         * Obtiene los datos con estrategia en cascada:
+         * 1. Fetch directo a datos.vigo.org
+         * 2. Si falla por CORS/red, prueba proxies CORS públicos
+         * 3. Si todo falla, muestra banner de error con botón para cargar datos de ejemplo
+         */
+        async function fetchParkingData(isManual = false) {
+            const refreshIcon = document.getElementById('refreshIcon');
+            const refreshBtn = document.getElementById('refreshBtn');
+
+            refreshIcon.classList.add('animate-spin');
+            refreshBtn.disabled = true;
+            state.countdown = 60;
+            document.getElementById('countdownBadge').textContent = '60s';
+
+            // Añadir cache-buster para evitar respuestas cacheadas antiguas
+            const targetUrl = `${VIGO_JSON_URL}?_t=${Date.now()}`;
+
+            try {
+                // Intento 1: Fetch directo
+                const directData = await fetchWithTimeout(targetUrl, 6000);
+                processAndRenderData(directData, 'direct');
+                return;
+            } catch (directError) {
+                console.warn('Fetch directo falló (posible bloqueo CORS en navegador):', directError.message);
+            }
+
+            // Intento 2: Proxies CORS públicos
+            for (const buildProxyUrl of CORS_PROXIES) {
+                try {
+                    const proxyUrl = buildProxyUrl(targetUrl);
+                    const proxyData = await fetchWithTimeout(proxyUrl, 9000);
+                    processAndRenderData(proxyData, 'proxy');
+                    return;
+                } catch (proxyError) {
+                    console.warn('Proxy CORS falló, probando siguiente...', proxyError.message);
+                }
+            }
+
+            // Intento 3: Si ya teníamos datos previos, conservarlos y avisar; si no, mostrar error + opción demo
+            refreshIcon.classList.remove('animate-spin');
+            refreshBtn.disabled = false;
+            document.getElementById('loadingGrid').classList.add('hidden');
+
+            if (state.parkings.length > 0) {
+                showBanner(
+                    'warning',
+                    'No se pudo actualizar en este intento',
+                    'Mostrando los últimos datos recibidos. El servidor de datos.vigo.org o el proxy temporal no respondieron.',
+                    `<button onclick="fetchParkingData(true)" class="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-lg transition-colors">Reintentar</button>`
+                );
+            } else {
+                state.dataSource = 'error';
+                updateLiveStatusUI('error');
+                showBanner(
+                    'error',
+                    'No se ha podido conectar con datos.vigo.org',
+                    'El navegador ha bloqueado la petición directa por política CORS o el servidor municipal está temporalmente inaccesible.',
+                    `<div class="flex items-center gap-2">
+                        <button onclick="fetchParkingData(true)" class="px-3 py-1.5 bg-white border border-rose-300 text-rose-700 hover:bg-rose-50 text-xs font-semibold rounded-lg transition-colors">Reintentar</button>
+                        <button onclick="loadDemoData()" class="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors">Cargar datos de ejemplo</button>
+                    </div>`
+                );
+            }
+        }
+
+        async function fetchWithTimeout(url, timeoutMs = 7000) {
+            const controller = new AbortController();
+            const id = setTimeout(() => controller.abort(), timeoutMs);
+            try {
+                const response = await fetch(url, { signal: controller.signal });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const text = await response.text();
+                return JSON.parse(text);
+            } finally {
+                clearTimeout(id);
+            }
+        }
+
+        function loadDemoData() {
+            processAndRenderData(DEMO_PARKINGS_DATA, 'demo');
+        }
+
+        /**
+         * Analiza dinámicamente el JSON de Vigo adaptándose a cualquier variación de estructura o nombres de clave
+         */
+        function normalizeParkingJson(rawData) {
+            let items = [];
+
+            // Detectar si es un array directo o un objeto envoltorio (ej. { parkings: [...] }, { features: [...] }, etc.)
+            if (Array.isArray(rawData)) {
+                items = rawData;
+            } else if (rawData && typeof rawData === 'object') {
+                if (Array.isArray(rawData.features)) {
+                    // Formato GeoJSON posible
+                    items = rawData.features.map(f => ({
+                        ...(f.properties || {}),
+                        _coords: f.geometry && Array.isArray(f.geometry.coordinates) ? f.geometry.coordinates : null
+                    }));
+                } else {
+                    // Buscar la primera propiedad que sea un array de objetos
+                    const arrayProp = Object.values(rawData).find(val => Array.isArray(val));
+                    if (arrayProp) {
+                        items = arrayProp;
+                    } else {
+                        // Quizás es un diccionario de objetos { "parking1": {...}, "parking2": {...} }
+                        items = Object.entries(rawData)
+                            .filter(([_, v]) => v && typeof v === 'object')
+                            .map(([k, v]) => ({ nombre_clave: k, ...v }));
+                    }
+                }
+            }
+
+            return items.map((item, index) => {
+                // Helper para buscar valores por lista de posibles claves (case-insensitive)
+                const getVal = (candidates) => {
+                    const keys = Object.keys(item);
+                    for (const candidate of candidates) {
+                        const foundKey = keys.find(k => k.toLowerCase() === candidate.toLowerCase());
+                        if (foundKey !== undefined && item[foundKey] !== null && item[foundKey] !== '') {
+                            return item[foundKey];
+                        }
+                    }
+                    // Búsqueda parcial si no hay coincidencia exacta
+                    for (const candidate of candidates) {
+                        const foundKey = keys.find(k => k.toLowerCase().includes(candidate.toLowerCase()));
+                        if (foundKey !== undefined && item[foundKey] !== null && item[foundKey] !== '') {
+                            return item[foundKey];
+                        }
+                    }
+                    return null;
+                };
+
+                // 1. Nombre del parking
+                let name = getVal(['nombre', 'nombre_parking', 'name', 'denominacion', 'titulo', 'parking', 'aparcamiento', 'descripcion', 'id', 'nombre_clave']);
+                if (!name) name = `Parking Vigo #${index + 1}`;
+                name = String(name).trim();
+
+                // 2. Plazas libres, ocupadas, totales y porcentaje
+                let free = parseNumber(getVal(['plazas_libres', 'libres', 'plazaslibres', 'disponibles', 'free', 'vacantes']));
+                let total = parseNumber(getVal(['plazas_totales', 'totales', 'plazastotales', 'capacidad', 'total', 'plazas']));
+                let occupied = parseNumber(getVal(['plazas_ocupadas', 'ocupadas', 'plazasocupadas', 'occupied']));
+                let pct = parseNumber(getVal(['porcentaje_ocupacion', 'ocupacion', 'porcentaje', 'percent', 'nivel_ocupacion']));
+
+                // Inferir datos faltantes matemáticamente
+                if (total !== null && free !== null && occupied === null) {
+                    occupied = Math.max(0, total - free);
+                } else if (total !== null && occupied !== null && free === null) {
+                    free = Math.max(0, total - occupied);
+                } else if (free !== null && occupied !== null && total === null) {
+                    total = free + occupied;
+                } else if (total !== null && pct !== null && free === null) {
+                    occupied = Math.round((pct / 100) * total);
+                    free = Math.max(0, total - occupied);
+                }
+
+                // Calcular porcentaje de ocupación si no viene explícito
+                if (pct === null && total !== null && total > 0 && free !== null) {
+                    pct = Math.round(((total - free) / total) * 100);
+                }
+                if (pct !== null) {
+                    pct = Math.max(0, Math.min(100, Math.round(pct)));
+                }
+
+                // 3. Estado textual si existe
+                const rawStatus = getVal(['estado', 'status', 'situacion']);
+
+                // 4. Coordenadas y Dirección (con respaldo del diccionario local de Vigo)
+                let lat = parseNumber(getVal(['lat', 'latitud', 'latitude', 'y']));
+                let lon = parseNumber(getVal(['lon', 'lng', 'longitud', 'longitude', 'x']));
+                if (item._coords && item._coords.length >= 2) {
+                    lon = lon ?? parseNumber(item._coords[0]);
+                    lat = lat ?? parseNumber(item._coords[1]);
+                }
+                let address = getVal(['direccion', 'address', 'ubicacion', 'calle', 'zona']);
+
+                const knownInfo = findKnownParkingInfo(name);
+                if (knownInfo) {
+                    if (lat === null || lon === null) {
+                        lat = knownInfo.lat;
+                        lon = knownInfo.lon;
+                    }
+                    if (!address) {
+                        address = knownInfo.address;
+                    }
+                }
+
+                // 5. Fecha / Hora de actualización
+                const updatedAt = getVal(['fecha_actualizacion', 'actualizacion', 'fecha', 'hora', 'ultima_actualizacion', 'timestamp', 'updated_at', 'last_update', 'fechahora']);
+
+                return {
+                    id: index,
+                    name,
+                    free,
+                    total,
+                    occupied,
+                    occupancyPct: pct,
+                    rawStatus: rawStatus ? String(rawStatus) : null,
+                    lat,
+                    lon,
+                    address: address ? String(address) : null,
+                    updatedAt: updatedAt ? String(updatedAt) : null
+                };
+            }).filter(p => p.name && (p.free !== null || p.occupancyPct !== null || p.rawStatus !== null));
+        }
+
+        function normalizeText(str) {
+            return String(str)
+                .toLowerCase()
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '');
+        }
+
+        function findKnownParkingInfo(name) {
+            const normalizedName = normalizeText(name);
+            return VIGO_PARKINGS_DIRECTORY.find(entry =>
+                entry.keywords.some(kw => normalizedName.includes(normalizeText(kw)))
+            ) || null;
+        }
+
+        function parseNumber(val) {
+            if (val === null || val === undefined || val === '') return null;
+            if (typeof val === 'number') return isNaN(val) ? null : val;
+            const cleaned = String(val).replace('%', '').replace(',', '.').trim();
+            const num = parseFloat(cleaned);
+            return isNaN(num) ? null : num;
+        }
+
+        function processAndRenderData(rawData, sourceType) {
+            const refreshIcon = document.getElementById('refreshIcon');
+            const refreshBtn = document.getElementById('refreshBtn');
+            refreshIcon.classList.remove('animate-spin');
+            refreshBtn.disabled = false;
+
+            const normalized = normalizeParkingJson(rawData);
+
+            if (normalized.length === 0) {
+                throw new Error('El JSON recibido no contiene registros válidos de parkings.');
+            }
+
+            state.parkings = normalized;
+            state.dataSource = sourceType;
+            state.lastFetched = new Date();
+
+            document.getElementById('loadingGrid').classList.add('hidden');
+            updateLiveStatusUI(sourceType);
+            updateKPIs();
+            updateFilterCounts();
+            renderParkings();
+        }
+
+        function updateLiveStatusUI(sourceType) {
+            const lastUpdateText = document.getElementById('lastUpdateText');
+            const liveIndicator = document.getElementById('liveIndicator');
+            const sourceFooter = document.getElementById('sourceModeFooter');
+            const timeStr = state.lastFetched
+                ? state.lastFetched.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+                : '--:--';
+
+            if (sourceType === 'direct') {
+                hideBanner();
+                lastUpdateText.innerHTML = `<i data-lucide="clock" class="w-3.5 h-3.5 text-slate-400"></i><span>Última actualización: <strong>${timeStr}</strong> (conexión directa oficial)</span>`;
+                liveIndicator.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200';
+                liveIndicator.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>En vivo`;
+                sourceFooter.textContent = 'Fuente: Conexión directa con datos.vigo.org';
+            } else if (sourceType === 'proxy') {
+                hideBanner();
+                lastUpdateText.innerHTML = `<i data-lucide="clock" class="w-3.5 h-3.5 text-slate-400"></i><span>Última actualización: <strong>${timeStr}</strong> (vía pasarela CORS)</span>`;
+                liveIndicator.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-sky-50 text-sky-700 border border-sky-200';
+                liveIndicator.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-sky-500 animate-pulse"></span>Tiempo real`;
+                sourceFooter.textContent = 'Fuente: datos.vigo.org (vía proxy CORS automático)';
+            } else if (sourceType === 'demo') {
+                lastUpdateText.innerHTML = `<i data-lucide="database" class="w-3.5 h-3.5 text-amber-500"></i><span>Mostrando <strong>datos simulados de demostración</strong> (${timeStr})</span>`;
+                liveIndicator.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200';
+                liveIndicator.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>Modo Demo`;
+                sourceFooter.textContent = 'Modo demostración (datos simulados)';
+                showBanner(
+                    'warning',
+                    'Modo de demostración activo',
+                    'Estás viendo datos de ejemplo de los principales parkings de Vigo porque el servidor oficial no respondió.',
+                    `<button onclick="fetchParkingData(true)" class="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-lg transition-colors">Intentar conectar en vivo</button>`
+                );
+            } else if (sourceType === 'error') {
+                lastUpdateText.innerHTML = `<i data-lucide="alert-circle" class="w-3.5 h-3.5 text-rose-500"></i><span>Sin conexión con el servidor de datos</span>`;
+                liveIndicator.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200';
+                liveIndicator.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>Sin conexión`;
+            }
+
+            lucide.createIcons();
+        }
+
+        function showBanner(type, title, message, actionsHtml = '') {
+            const banner = document.getElementById('statusBanner');
+            const iconContainer = document.getElementById('bannerIconContainer');
+            const icon = document.getElementById('bannerIcon');
+            const titleEl = document.getElementById('bannerTitle');
+            const msgEl = document.getElementById('bannerMessage');
+            const actionsEl = document.getElementById('bannerActions');
+
+            banner.classList.remove('hidden', 'bg-amber-50', 'border-amber-200', 'text-amber-900', 'bg-rose-50', 'border-rose-200', 'text-rose-900');
+
+            if (type === 'error') {
+                banner.classList.add('bg-rose-50', 'border-rose-200', 'text-rose-900');
+                iconContainer.className = 'p-2 rounded-xl bg-rose-100 text-rose-600 shrink-0';
+                icon.setAttribute('data-lucide', 'wifi-off');
+            } else {
+                banner.classList.add('bg-amber-50', 'border-amber-200', 'text-amber-900');
+                iconContainer.className = 'p-2 rounded-xl bg-amber-100 text-amber-600 shrink-0';
+                icon.setAttribute('data-lucide', 'alert-triangle');
+            }
+
+            titleEl.textContent = title;
+            msgEl.textContent = message;
+            actionsEl.innerHTML = actionsHtml;
+            lucide.createIcons();
+        }
+
+        function hideBanner() {
+            document.getElementById('statusBanner').classList.add('hidden');
+        }
+
+        function updateKPIs() {
+            const parkings = state.parkings;
+            const totalParkings = parkings.length;
+
+            let sumFree = 0;
+            let sumTotal = 0;
+            let hasFreeCount = 0;
+            let pctList = [];
+
+            parkings.forEach(p => {
+                if (p.free !== null) {
+                    sumFree += p.free;
+                    hasFreeCount++;
+                }
+                if (p.total !== null) {
+                    sumTotal += p.total;
+                }
+                if (p.occupancyPct !== null) {
+                    pctList.push(p.occupancyPct);
+                }
+            });
+
+            // KPI 1: Plazas libres totales
+            document.getElementById('kpiFreeSpaces').textContent = hasFreeCount > 0 ? sumFree.toLocaleString('es-ES') : '--';
+            document.getElementById('kpiTotalCapacity').textContent = sumTotal > 0 ? `de ${sumTotal.toLocaleString('es-ES')} totales` : 'plazas disponibles';
+
+            // KPI 2: Parkings monitorizados
+            const withSpaces = parkings.filter(p => getParkingStatusCategory(p) !== 'full').length;
+            document.getElementById('kpiTotalParkings').textContent = totalParkings;
+            document.getElementById('kpiAvailableParkings').textContent = `${withSpaces} con plazas libres`;
+
+            // KPI 3: Ocupación media global
+            let avgPct = 0;
+            if (sumTotal > 0 && hasFreeCount > 0) {
+                avgPct = Math.round(((sumTotal - sumFree) / sumTotal) * 100);
+            } else if (pctList.length > 0) {
+                avgPct = Math.round(pctList.reduce((a, b) => a + b, 0) / pctList.length);
+            }
+
+            avgPct = Math.max(0, Math.min(100, avgPct));
+            document.getElementById('kpiAvgOccupancy').textContent = `${avgPct}%`;
+
+            const occBar = document.getElementById('kpiOccupancyBar');
+            const occLabel = document.getElementById('kpiOccupancyLabel');
+            occBar.style.width = `${avgPct}%`;
+
+            if (avgPct >= 85) {
+                occBar.className = 'h-full bg-rose-500 rounded-full progress-bar-fill';
+                occLabel.className = 'text-xs font-semibold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700';
+                occLabel.textContent = 'Alta demanda';
+            } else if (avgPct >= 60) {
+                occBar.className = 'h-full bg-amber-500 rounded-full progress-bar-fill';
+                occLabel.className = 'text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700';
+                occLabel.textContent = 'Moderada';
+            } else {
+                occBar.className = 'h-full bg-emerald-500 rounded-full progress-bar-fill';
+                occLabel.className = 'text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700';
+                occLabel.textContent = 'Fluida';
+            }
+        }
+
+        /**
+         * Clasifica cada parking en:
+         * - 'available' (Verde: alta disponibilidad)
+         * - 'medium' (Ámbar: ocupación media)
+         * - 'full' (Rojo: lleno o muy pocas plazas)
+         */
+        function getParkingStatusCategory(p) {
+            if (p.free !== null && p.free <= 5) return 'full';
+            if (p.occupancyPct !== null) {
+                if (p.occupancyPct >= 90) return 'full';
+                if (p.occupancyPct >= 65) return 'medium';
+                return 'available';
+            }
+            if (p.rawStatus) {
+                const st = p.rawStatus.toLowerCase();
+                if (st.includes('lleno') || st.includes('completo') || st.includes('cerrado')) return 'full';
+                if (st.includes('denso') || st.includes('alto') || st.includes('medio')) return 'medium';
+            }
+            return 'available';
+        }
+
+        function updateFilterCounts() {
+            const allCount = state.parkings.length;
+            const fullCount = state.parkings.filter(p => getParkingStatusCategory(p) === 'full').length;
+            const freeCount = allCount - fullCount;
+
+            document.getElementById('countAll').textContent = allCount;
+            document.getElementById('countFree').textContent = freeCount;
+            document.getElementById('countFull').textContent = fullCount;
+        }
+
+        function setFilter(filterName) {
+            state.filter = filterName;
+            document.querySelectorAll('.filter-btn').forEach(btn => {
+                const isSelected = btn.getAttribute('data-filter') === filterName;
+                if (isSelected) {
+                    btn.className = 'filter-btn px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-all bg-white text-slate-900 shadow-sm';
+                } else {
+                    btn.className = 'filter-btn px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-all text-slate-600 hover:text-slate-900';
+                }
+            });
+            renderParkings();
+        }
+
+        function clearSearch() {
+            const input = document.getElementById('searchInput');
+            input.value = '';
+            state.searchQuery = '';
+            document.getElementById('clearSearchBtn').classList.add('hidden');
+            renderParkings();
+        }
+
+        function resetFilters() {
+            clearSearch();
+            setFilter('all');
+        }
+
+        function formatParkingTimestamp(rawTs) {
+            if (!rawTs) return 'Dato reciente';
+            // Intentar parsear fecha ISO o formato español común
+            const parsedDate = new Date(rawTs);
+            if (!isNaN(parsedDate.getTime())) {
+                return parsedDate.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+            }
+            // Si ya es una cadena de hora tipo "11:30:00", recortar segundos si es largo
+            const timeMatch = rawTs.match(/(\d{1,2}:\d{2})/);
+            return timeMatch ? timeMatch[1] : rawTs;
+        }
+
+        function buildGoogleMapsUrl(p) {
+            // Limpiar el nombre si ya empieza por "PARKING" o "APARCAMIENTO" para evitar duplicados en la búsqueda
+            const nombreLimpio = p.name
+                .replace(/^(parking|aparcamiento)\s*[-:–]?\s*/i, '')
+                .trim();
+
+            // Si tenemos coordenadas exactas (del JSON o del diccionario de Vigo), combinamos nombre + coordenadas o consulta exacta
+            if (p.lat !== null && p.lon !== null && !isNaN(p.lat) && !isNaN(p.lon)) {
+                return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${p.lat},${p.lon}`)}`;
+            }
+
+            // Fallback infalible mediante la Search API oficial de Google Maps con ciudad
+            const searchQuery = `Parking ${nombreLimpio} Vigo`;
+            return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(searchQuery)}`;
+        }
+
+        function renderParkings() {
+            const grid = document.getElementById('parkingsGrid');
+            const emptyState = document.getElementById('emptyState');
+            const sortBy = document.getElementById('sortSelect').value;
+
+            // 1. Filtrar
+            let filtered = state.parkings.filter(p => {
+                const matchesSearch = !state.searchQuery ||
+                    p.name.toLowerCase().includes(state.searchQuery) ||
+                    (p.address && p.address.toLowerCase().includes(state.searchQuery));
+
+                if (!matchesSearch) return false;
+
+                const category = getParkingStatusCategory(p);
+                if (state.filter === 'free') return category !== 'full';
+                if (state.filter === 'full') return category === 'full';
+                return true;
+            });
+
+            // 2. Ordenar
+            filtered.sort((a, b) => {
+                if (sortBy === 'free_desc') {
+                    const freeA = a.free !== null ? a.free : -1;
+                    const freeB = b.free !== null ? b.free : -1;
+                    return freeB - freeA;
+                }
+                if (sortBy === 'occupancy_asc') {
+                    const occA = a.occupancyPct !== null ? a.occupancyPct : 999;
+                    const occB = b.occupancyPct !== null ? b.occupancyPct : 999;
+                    return occA - occB;
+                }
+                return a.name.localeCompare(b.name, 'es');
+            });
+
+            // 3. Mostrar estado vacío o tarjetas
+            if (filtered.length === 0 && state.parkings.length > 0) {
+                grid.classList.add('hidden');
+                emptyState.classList.remove('hidden');
+                return;
+            }
+
+            emptyState.classList.add('hidden');
+            grid.classList.remove('hidden');
+
+            grid.innerHTML = filtered.map(p => {
+                const category = getParkingStatusCategory(p);
+                const pct = p.occupancyPct !== null ? p.occupancyPct : (category === 'full' ? 100 : 50);
+
+                // Estilos según estado
+                let badgeConfig = {
+                    bg: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                    dot: 'bg-emerald-500',
+                    label: 'Libre',
+                    bar: 'bg-emerald-500',
+                    numberColor: 'text-emerald-600'
+                };
+
+                if (category === 'medium') {
+                    badgeConfig = {
+                        bg: 'bg-amber-50 text-amber-700 border-amber-200',
+                        dot: 'bg-amber-500',
+                        label: 'Media ocupación',
+                        bar: 'bg-amber-500',
+                        numberColor: 'text-amber-600'
+                    };
+                } else if (category === 'full') {
+                    badgeConfig = {
+                        bg: 'bg-rose-50 text-rose-700 border-rose-200',
+                        dot: 'bg-rose-500',
+                        label: p.free === 0 ? 'Completo' : 'Pocas plazas',
+                        bar: 'bg-rose-500',
+                        numberColor: 'text-rose-600'
+                    };
+                }
+
+                // Texto principal de plazas
+                const freeDisplay = p.free !== null ? p.free.toLocaleString('es-ES') : '--';
+                const totalDisplay = p.total !== null
+                    ? `plazas libres de ${p.total.toLocaleString('es-ES')}`
+                    : 'plazas libres';
+
+                const mapsUrl = buildGoogleMapsUrl(p);
+                const timeReported = formatParkingTimestamp(p.updatedAt);
+
+                return `
+                    <article class="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/90 shadow-sm hover:shadow-md hover:border-slate-300 transition-all flex flex-col justify-between group">
+                        <div>
+                            <!-- Cabecera de Tarjeta: Nombre y Badge -->
+                            <div class="flex items-start justify-between gap-3">
+                                <h2 class="text-base sm:text-lg font-bold text-slate-900 leading-snug group-hover:text-sky-700 transition-colors">
+                                    ${escapeHtml(p.name)}
+                                </h2>
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border shrink-0 ${badgeConfig.bg}">
+                                    <span class="w-1.5 h-1.5 rounded-full ${badgeConfig.dot}"></span>
+                                    ${badgeConfig.label}
+                                </span>
+                            </div>
+
+                            ${p.address ? `<p class="text-xs text-slate-400 mt-1 truncate">${escapeHtml(p.address)}</p>` : ''}
+
+                            <!-- Dato Principal: Plazas Libres -->
+                            <div class="mt-4 flex items-baseline gap-2">
+                                <span class="text-4xl font-extrabold tracking-tight ${badgeConfig.numberColor}">
+                                    ${freeDisplay}
+                                </span>
+                                <span class="text-sm font-medium text-slate-500">
+                                    ${totalDisplay}
+                                </span>
+                            </div>
+
+                            <!-- Barra de Progreso de Ocupación -->
+                            <div class="mt-4">
+                                <div class="flex items-center justify-between text-xs mb-1.5">
+                                    <span class="font-medium text-slate-500">Ocupación</span>
+                                    <span class="font-bold text-slate-700">${p.occupancyPct !== null ? `${p.occupancyPct}%` : 'N/D'}</span>
+                                </div>
+                                <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                                    <div class="h-full rounded-full progress-bar-fill ${badgeConfig.bar}" style="width: ${pct}%"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Pie de Tarjeta: Hora y Google Maps -->
+                        <div class="mt-5 pt-3.5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+                            <span class="inline-flex items-center gap-1.5" title="Hora del último dato reportado">
+                                <i data-lucide="clock" class="w-3.5 h-3.5 text-slate-400"></i>
+                                ${escapeHtml(timeReported)}
+                            </span>
+
+                            <a href="${mapsUrl}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 font-semibold text-sky-600 hover:text-sky-700 hover:bg-sky-50 px-2.5 py-1 rounded-lg transition-colors">
+                                <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
+                                <span>Cómo llegar</span>
+                            </a>
+                        </div>
+                    </article>
+                `;
+            }).join('');
+
+            lucide.createIcons();
+        }
+
+        function escapeHtml(str) {
+            const div = document.createElement('div');
+            div.textContent = str;
+            return div.innerHTML;
+        }
+    </script>
+</body>
+</html>
